@@ -54,6 +54,10 @@ rb-build.exe build nulls-royale.apk --out nulls-royalebot.apk
 
 Install `nulls-royalebot.apk` on your device and sign in to your Nulls account.
 
+If the prepared 16.635.1 app aborts after a battle with a missing
+`ReviewManagerFactory` / JNI `GetStaticMethodID` error, see the scoped
+[no-Play-Store runtime workaround](docs/review-runtime.md).
+
 This changes only your copy, on your own device. You do the download and the install;
 RoyaleBot never fetches the game for you.
 
