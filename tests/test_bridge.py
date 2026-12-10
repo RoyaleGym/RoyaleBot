@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from royalebot.bridge import IN_FLIGHT_TICKS, Bridge, BridgeError
+from royalebot.bridge import IN_FLIGHT_TICKS, Bridge, BridgeError, _fold_live_card_id
 
 REPO = Path(__file__).resolve().parent.parent
 BOT = REPO / "work" / "testbot"
@@ -42,6 +42,23 @@ def test_tower_slots_are_in_the_owners_frame(team, wire_x, slot):
     # Team 0 looks up the arena (its left is low x); team 1 looks down it (its left is high x),
     # matching the engine's own reset: Red's left princess stands at x 261000 (client 14500).
     assert Bridge._tower_slot(team, wire_x) == slot
+
+
+def test_fold_live_card_id_maps_heroes_to_their_base_tail():
+    # One confirmed pair in RoyaleViser's LIVE_FORMS: 203000014 -> 26000014. Hero ids live at
+    # 203xxxxxx and fold to a troop base at 26xxxxxx with the same tail.
+    assert _fold_live_card_id(203_000_014) == 26_000_014
+    assert _fold_live_card_id(203_000_023) == 26_000_023
+    assert _fold_live_card_id(203_000_038) == 26_000_038
+
+
+def test_fold_live_card_id_returns_none_for_ids_outside_the_hero_range():
+    # Evo ids (13xxxxxx) and ordinary base ids should not be folded; the bridge falls through
+    # to the EMPTY_CARD fallback instead.
+    assert _fold_live_card_id(26_000_000) is None  # a base troop
+    assert _fold_live_card_id(13_000_000) is None  # Knight_EV1
+    assert _fold_live_card_id(13_000_106) is None  # Furnace_EV1
+    assert _fold_live_card_id(204_000_000) is None  # outside the hero band
 
 
 def load_frames():

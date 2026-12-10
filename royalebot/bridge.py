@@ -54,6 +54,22 @@ def _clamp(v: int, lo: int, hi: int) -> int:
     return lo if v < lo else hi if v > hi else v
 
 
+# Hero card ids live in the 203xxxxxx range and share their base troop's tail with the 26xxxxxx
+# range (one confirmed example: 203000014 -> 26000014). Evo variants live in 13xxxxxx with their
+# own id space and no obvious base relation from the id alone; the bridge treats those as
+# ``EMPTY_CARD``. If the hero tail doesn't resolve to a known troop we fall through to the same
+# ``EMPTY_CARD`` fallback, so a never-before-seen variant keeps the run going instead of raising.
+_HERO_ID_BASE = 203_000_000
+_HERO_FOLD_BASE = 26_000_000  # troop range
+
+
+def _fold_live_card_id(live_card_id: int) -> int | None:
+    """Fold a hero id to its base troop id; None for ids we don't recognise as a variant."""
+    if _HERO_ID_BASE <= live_card_id < _HERO_ID_BASE + 1_000_000:
+        return _HERO_FOLD_BASE + (live_card_id - _HERO_ID_BASE)
+    return None
+
+
 class Bridge:
     """One bot, one seat, one battle at a time. Call ``step(frame)`` on every frame."""
 
@@ -180,10 +196,25 @@ class Bridge:
         return self.card_id[name]
 
     def _unit_card(self, live_card_id: int) -> int:
+        """Live client card id -> bot catalogue id.
+
+        A Hero or Evo variant is reported with a live id the bot's catalogue does not know
+        (hero ids live in the ``203xxxxxx`` range, evo ids in ``13xxxxxx``). Treating the
+        unit as its base card where we can recognise the variant keeps the observation
+        faithful, and falling back to ``EMPTY_CARD`` for anything else keeps the bot
+        running (the unit is still present in the frame, just without a card attribution)
+        instead of crashing the whole run on the first unseen form. This matches the user's
+        own confirmed workaround on GitHub #3.
+        """
         name = self.live.name_of(int(live_card_id))
-        if name is None or name.startswith("#") or name not in self.card_id:
-            raise BridgeError(f"unit card id {live_card_id} is not in this bot's catalogue")
-        return self.card_id[name]
+        if name is not None and not name.startswith("#") and name in self.card_id:
+            return self.card_id[name]
+        folded = _fold_live_card_id(int(live_card_id))
+        if folded is not None:
+            name = self.live.name_of(folded)
+            if name is not None and not name.startswith("#") and name in self.card_id:
+                return self.card_id[name]
+        return EMPTY_CARD
 
     @staticmethod
     def _tower_slot(team: int, wire_x: int) -> int:
@@ -209,6 +240,10 @@ class Bridge:
                 unit_type=self.unit_types.get(u.name, -1),
             )
         card_id = self._unit_card(extra.get("card_id", -1))
+        if card_id == EMPTY_CARD:
+            # Hero/Evo variant the bot's catalogue does not know; leaving this unit out of
+            # the observation is the safe fallback (to_state's caller already filters None).
+            return None
         card = self.cards[card_id]
         building = u.kind == 1
         footprint = None
